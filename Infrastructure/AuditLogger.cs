@@ -15,10 +15,11 @@ public static class AuditLogger
         string status,
         string reasoningLog = "")
     {
+        var now = DateTime.UtcNow;
         var record = new
         {
             plan.RequestId,
-            Timestamp  = DateTime.UtcNow.ToString("O"),
+            Timestamp  = now.ToString("O"),
             Site       = request.SiteName,
             request.Priority,
             Status     = status,
@@ -37,7 +38,7 @@ public static class AuditLogger
         };
 
         var json     = JsonSerializer.Serialize(record, JsonOpts);
-        var fileName = $"dispatch_{plan.RequestId}_{DateTime.UtcNow:yyyyMMddHHmmss}.json";
+        var fileName = $"dispatch_{plan.RequestId}_{now:yyyyMMddHHmmss}.json";
         var path     = Path.Combine("logs", fileName);
 
         Directory.CreateDirectory("logs");
