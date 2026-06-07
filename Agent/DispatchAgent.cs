@@ -35,6 +35,13 @@ public class DispatchAgentRunner
             var tools = new[]
             {
                 AIFunctionFactory.Create(
+                    ValidateTool.ValidateRequest,
+                    name: "validate_request",
+                    description: "Validates the dispatch request before processing. " +
+                                 "ALWAYS call this first, before get_site_priority. " +
+                                 "Returns VALID or a semicolon-separated list of errors."),
+
+                AIFunctionFactory.Create(
                     RosterTool.GetAvailableGuards,
                     name: "get_available_guards",
                     description: "Returns guards available for a given role and shift window. " +
@@ -94,8 +101,8 @@ public class DispatchAgentRunner
                         FATIGUE_LIMIT_REACHED guards must be excluded
                     6. From eligible candidates, assign the closest ones first
                     7. List every guard you intend to assign in your final plan summary.
-                       Notifications are handled by the supervisor after plan approval — do NOT
-                       call send_dispatch_notification yourself.
+                       Notifications are fired externally by the supervisor after plan approval.
+                       Do not attempt to send any notification yourself.
                     8. In your final plan, explicitly list ALL conflict/cert/fatigue checks
                        performed, including which guards were rejected and why.
 
@@ -169,7 +176,7 @@ public class DispatchAgentRunner
                     // Color-code by result type
                     if (resultStr.StartsWith("CONFLICT"))
                         Console.ForegroundColor = ConsoleColor.Red;
-                    else if (resultStr.StartsWith("CLEAR") || resultStr.StartsWith("NOTIFIED"))
+                    else if (resultStr.StartsWith("CLEAR"))
                         Console.ForegroundColor = ConsoleColor.Green;
                     else
                         Console.ForegroundColor = ConsoleColor.Yellow;
@@ -186,8 +193,7 @@ public class DispatchAgentRunner
 
         Console.WriteLine();
 
-        // Fallback: if agent skipped send_dispatch_notification (can happen in PARTIAL cases),
-        // reconstruct assignments from CLEAR conflict checks that weren't rejected.
+        // Fallback: reconstruct assignments from CLEAR conflict checks if agent summary is incomplete
         if (assignments.Count == 0)
         {
             var conflictedGuards = conflicts
@@ -270,33 +276,6 @@ public class DispatchAgentRunner
         else if (result.StartsWith("CLEAR:"))
         {
             reasoning.Add(result);
-        }
-
-        // send_dispatch_notification → build AssignedGuard
-        // Format: NOTIFIED: Guard {guardId} → Site {siteId} | ID:{notifId}
-        else if (result.StartsWith("NOTIFIED:"))
-        {
-            var guardId = ExtractBetween(result, "Guard ", " →");
-            if (string.IsNullOrEmpty(guardId)) return;
-
-            var guard = Data.SeedData.Guards.FirstOrDefault(g => g.Id == guardId);
-            if (guard is null) return;
-
-            // Look up travel time from reasoning steps (best effort)
-            var travelEntry = reasoning.FirstOrDefault(r =>
-                r.Contains($"GUARD:{guardId}") && r.Contains("TRAVEL_MINUTES:"));
-            int travel = 0;
-            if (travelEntry is not null)
-                int.TryParse(Extract(travelEntry, "TRAVEL_MINUTES:"), out travel);
-
-            assignments.Add(new AssignedGuard(
-                GuardId:       guard.Id,
-                Name:          guard.Name,
-                Role:          guard.Role,
-                VehicleId:     guard.VehicleId ?? "NONE",
-                TravelMinutes: travel
-            ));
-            reasoning.Add($"Assigned: {guard.Name} ({guard.Id}) → {request.SiteId}");
         }
 
         // get_travel_time → store for later assignment lookup
