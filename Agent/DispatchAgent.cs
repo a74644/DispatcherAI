@@ -59,10 +59,17 @@ public class DispatchAgentRunner
                                  "Use to decide if extra guards are needed."),
 
                 AIFunctionFactory.Create(
-                    NotifyTool.SendDispatchNotification,
-                    name: "send_dispatch_notification",
-                    description: "Sends assignment notification to a guard. " +
-                                 "Only call this after all conflict checks pass."),
+                    CertificationTool.CheckCertification,
+                    name: "check_certification",
+                    description: "Checks guard SIA certification validity. " +
+                                 "Call after check_conflict, before finalising assignment. " +
+                                 "CERT_EXPIRED guards must not be assigned."),
+
+                AIFunctionFactory.Create(
+                    FatigueTool.CheckFatigueLimit,
+                    name: "check_fatigue_limit",
+                    description: "Checks guard hasn't exceeded 10-hour daily limit. " +
+                                 "Call after check_certification, before finalising assignment."),
             };
 
             _agent = chatClient.AsAIAgent(
@@ -72,28 +79,31 @@ public class DispatchAgentRunner
 
                     Your job: given an operation request, produce a complete, conflict-free
                     dispatch plan by reasoning through availability, travel time, conflicts,
-                    and site priority step by step.
+                    certifications, fatigue, and site priority step by step.
 
                     MANDATORY REASONING PROCESS — follow this order every time:
+                    0. Call validate_request to confirm the request is valid before anything else
                     1. Call get_site_priority to understand site risk and buffer needs
                     2. Call get_available_guards to get role-matched candidates
                     3. For EVERY candidate returned, call get_travel_time — no exceptions
                     4. Sort all candidates by travel time, shortest first
                     5. For EVERY candidate (not just top N), call check_conflict and record result
-                    6. From candidates with CLEAR conflict status, assign the closest ones first
-                    7. Call send_dispatch_notification for EVERY guard you are assigning —
-                       this is mandatory even in PARTIAL staffing situations. If you can only
-                       assign 2 out of 4 required guards, you MUST still notify those 2.
-                    8. In your final plan, explicitly list ALL conflict checks performed,
-                    including which guards were rejected and why
+                    5a. For every conflict-CLEAR candidate, call check_certification —
+                        CERT_EXPIRED guards must be excluded (treat as conflict)
+                    5b. For every cert-passing candidate, call check_fatigue_limit —
+                        FATIGUE_LIMIT_REACHED guards must be excluded
+                    6. From eligible candidates, assign the closest ones first
+                    7. List every guard you intend to assign in your final plan summary.
+                       Notifications are handled by the supervisor after plan approval — do NOT
+                       call send_dispatch_notification yourself.
+                    8. In your final plan, explicitly list ALL conflict/cert/fatigue checks
+                       performed, including which guards were rejected and why.
 
                     RULES:
-                    - Never assign a guard who has a conflict
-                    - Always check conflicts for ALL candidates — even if you already have enough guards
-                    - This is required so the full conflict picture is visible in the dispatch record
+                    - Never assign a guard who has a conflict, expired cert, or fatigue limit
+                    - Always check conflicts, certs, and fatigue for ALL candidates
                     - HIGH priority sites always get one extra guard if possible
-                    - If you cannot fully staff, report PARTIAL with explanation — but still
-                      notify all guards you ARE able to assign before reporting PARTIAL
+                    - If you cannot fully staff, report PARTIAL with explanation
                     - Show your reasoning explicitly at each step
                     """,
                 name: "DispatcherAI",
