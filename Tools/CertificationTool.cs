@@ -2,36 +2,35 @@ namespace DispatchAgent.Tools;
 
 public static class CertificationTool
 {
-    private static readonly Dictionary<string, DateTime> ExpiryDates = new()
+    private const int ExpiringThresholdDays = 21;
+
+    // Days offset from UtcNow — negative = already expired
+    private static readonly Dictionary<string, int> ExpiryOffsets = new()
     {
-        // G006 SIA — CERT_EXPIRED (5 days ago)
-        { "G006_SIA", DateTime.UtcNow.AddDays(-5) },
-        // G009 SIA — CERT_EXPIRING (3 days)
-        { "G009_SIA", DateTime.UtcNow.AddDays(3) },
-        // G011 SIA — CERT_EXPIRING (10 days)
-        { "G011_SIA", DateTime.UtcNow.AddDays(10) },
-        // All other SIA guards — CERT_VALID (1 year)
-        { "G001_SIA", DateTime.UtcNow.AddDays(365) },
-        { "G010_SIA", DateTime.UtcNow.AddDays(365) },
-        { "G002_PATROL", DateTime.UtcNow.AddDays(365) },
-        { "G005_PATROL", DateTime.UtcNow.AddDays(365) },
-        { "G008_PATROL", DateTime.UtcNow.AddDays(365) },
-        { "G004_CCTV",   DateTime.UtcNow.AddDays(365) },
-        { "G007_CCTV",   DateTime.UtcNow.AddDays(365) },
+        { "G006_SIA",    -5  },  // CERT_EXPIRED
+        { "G009_SIA",     3  },  // CERT_EXPIRING
+        { "G011_SIA",    10  },  // CERT_EXPIRING
+        { "G001_SIA",   365  },
+        { "G010_SIA",   365  },
+        { "G002_PATROL", 365 },
+        { "G005_PATROL", 365 },
+        { "G008_PATROL", 365 },
+        { "G004_CCTV",   365 },
+        { "G007_CCTV",   365 },
     };
 
     public static string CheckCertification(string guardId, string requiredCertification)
     {
         var key = $"{guardId}_{requiredCertification}";
-        if (!ExpiryDates.TryGetValue(key, out var expiry))
+        if (!ExpiryOffsets.TryGetValue(key, out var offsetDays))
             return $"CERT_NOT_FOUND: {guardId} has no {requiredCertification} record";
 
-        var daysLeft = (int)(expiry - DateTime.UtcNow).TotalDays;
+        var daysLeft = offsetDays; // offset IS daysLeft — computed relative to now
 
         if (daysLeft < 0)
             return $"CERT_EXPIRED: {guardId} {requiredCertification} expired {-daysLeft} days ago — REJECT";
 
-        if (daysLeft <= 21)
+        if (daysLeft <= ExpiringThresholdDays)
             return $"CERT_EXPIRING: {guardId} {requiredCertification} expires in {daysLeft} days — WARN supervisor";
 
         return $"CERT_VALID: {guardId} {requiredCertification} valid for {daysLeft} more days";
