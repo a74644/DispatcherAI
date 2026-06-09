@@ -14,6 +14,9 @@ public class DispatchAgentRunner
 
     public DispatchAgentRunner(string projectEndpoint, string modelName)
     {
+        // Capture endpoint so the knowledge tool lambda can close over it
+        var endpoint = projectEndpoint;
+
         try
         {
             var projectClient = new AIProjectClient(
@@ -77,6 +80,13 @@ public class DispatchAgentRunner
                     name: "check_fatigue_limit",
                     description: "Checks guard hasn't exceeded 10-hour daily limit. " +
                                  "Call after check_certification, before finalising assignment."),
+
+                AIFunctionFactory.Create(
+                    (string query) => FoundryKnowledgeTool.LookupPolicyAsync(endpoint, query),
+                    name: "lookup_policy",
+                    description: "Looks up dispatch policy rules from the DispatcherAI knowledge base. " +
+                                 "Call this when you need to verify staffing rules, certification requirements, " +
+                                 "fatigue thresholds, or site priority policy. Returns grounded, cited policy text."),
             };
 
             _agent = chatClient.AsAIAgent(
@@ -90,6 +100,7 @@ public class DispatchAgentRunner
 
                     MANDATORY REASONING PROCESS — follow this order every time:
                     0. Call validate_request to confirm the request is valid before anything else
+                    0a. Call lookup_policy with "site priority staffing rules" to ground your staffing decisions
                     1. Call get_site_priority to understand site risk and buffer needs
                     2. Call get_available_guards to get role-matched candidates
                     3. For EVERY candidate returned, call get_travel_time — no exceptions
@@ -291,16 +302,9 @@ public class DispatchAgentRunner
         var idx = text.IndexOf(key, StringComparison.Ordinal);
         if (idx < 0) return "";
         var start = idx + key.Length;
-        var end   = text.IndexOf(' ', start);
+        while (start < text.Length && text[start] == ' ') start++;
+        var end = text.IndexOf(' ', start);
         return end < 0 ? text[start..] : text[start..end];
     }
 
-    private static string ExtractBetween(string text, string after, string before)
-    {
-        var a = text.IndexOf(after, StringComparison.Ordinal);
-        if (a < 0) return "";
-        a += after.Length;
-        var b = text.IndexOf(before, a, StringComparison.Ordinal);
-        return b < 0 ? "" : text[a..b].Trim();
-    }
 }

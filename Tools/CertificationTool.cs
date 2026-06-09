@@ -7,16 +7,16 @@ public static class CertificationTool
     // Days offset from UtcNow — negative = already expired
     private static readonly Dictionary<string, int> ExpiryOffsets = new()
     {
-        { "G006_SIA",    -5  },  // CERT_EXPIRED
-        { "G009_SIA",     3  },  // CERT_EXPIRING
-        { "G011_SIA",    10  },  // CERT_EXPIRING
-        { "G001_SIA",   365  },
-        { "G010_SIA",   365  },
-        { "G002_PATROL", 365 },
-        { "G005_PATROL", 365 },
-        { "G008_PATROL", 365 },
-        { "G004_CCTV",   365 },
-        { "G007_CCTV",   365 },
+        { "G006_SIA_DOOR",  -5  },  // CERT_EXPIRED
+        { "G009_SIA_DOOR",   3  },  // CERT_EXPIRING
+        { "G011_SIA_DOOR",  10  },  // CERT_EXPIRING
+        { "G001_SIA_DOOR", 365  },
+        { "G010_SIA_DOOR", 365  },
+        { "G002_PATROL",   365  },
+        { "G005_PATROL",   365  },
+        { "G008_PATROL",   365  },
+        { "G004_CCTV",     365  },
+        { "G007_CCTV",     365  },
     };
 
     public static string CheckCertification(string guardId, string requiredCertification)

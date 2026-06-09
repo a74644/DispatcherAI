@@ -5,3 +5,8 @@ obj/
 .vs/
 *.pdb
 *.nupkg
+logs/
+.superpowers/
+docs/superpowers/
+task.md
+.foundry-vs-id

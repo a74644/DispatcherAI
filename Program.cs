@@ -1,9 +1,26 @@
 using DispatchAgent.Agent;
 using DispatchAgent.Models;
+using DispatchAgent.Tools;
 
 var projectEndpoint = Environment.GetEnvironmentVariable("FOUNDRY_ENDPOINT")
     ?? throw new Exception("Set FOUNDRY_ENDPOINT environment variable");
 var modelName = Environment.GetEnvironmentVariable("FOUNDRY_MODEL") ?? "gpt-4.1-mini";
+
+// ── Foundry IQ probe ──────────────────────────────────────────────────────────
+Console.ForegroundColor = ConsoleColor.Cyan;
+Console.WriteLine("\n╔══════════════════════════════════════════════════════╗");
+Console.WriteLine("║           DispatcherAI — Foundry IQ Check           ║");
+Console.WriteLine("╚══════════════════════════════════════════════════════╝");
+Console.ResetColor();
+
+var iqLive = await FoundryKnowledgeTool.ProbeAsync(projectEndpoint);
+
+Console.ForegroundColor = iqLive ? ConsoleColor.Green : ConsoleColor.Yellow;
+Console.WriteLine(iqLive
+    ? "  [FoundryIQ] LIVE — policy lookups grounded via Foundry vector store"
+    : "  [FoundryIQ] OFFLINE — policy lookups using local KnowledgeBase fallback");
+Console.ResetColor();
+Console.WriteLine();
 
 var scenarios = new[]
 {
