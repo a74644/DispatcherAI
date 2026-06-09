@@ -73,15 +73,82 @@ The `lookup_policy` tool (called at the start of every dispatch) uses **Foundry 
 7. **NotifyTool** — fires dispatch notifications for all approved assignments
 8. **AuditLogger** — writes a timestamped JSON audit record to `logs/` for every outcome
 
-## Scenarios demonstrated
+## Interactive scenario menu
 
-| # | Site | Role | Priority | Expected outcome |
+On launch the app presents a numbered menu. Scenarios are loaded from `scenarios.json` — each entry has a title, one-line menu hint, detailed briefing, expected outcome, and tags.
+
+```
+╔══════════════════════════════════════════════════════╗
+║  SELECT A SCENARIO                                   ║
+╠══════════════════════════════════════════════════════╣
+║  1  HCL Tech Park — HIGH Priority                    ║
+║     SIA_DOOR · HIGH          → FULLY_STAFFED         ║
+║     Conflict detection, cert expiry, buffer guard…   ║
+║                                                      ║
+║  2  Dmart Naini — LOW Priority Patrol                ║
+║     PATROL · LOW             → FULLY_STAFFED         ║
+║     Primary candidate blocked — nearest fallback…    ║
+║                                                      ║
+║  3  Prayagraj Railway Station — A2A Handoff          ║
+║     CCTV · HIGH              → PARTIAL → A2A         ║
+║     Roster too thin → DispatcherAI hands off to…     ║
+║                                                      ║
+║  4  Invalid Request — Pre-Agent Validation           ║
+║     ARMED_RESPONSE · HIGH    → VALIDATION_FAILED     ║
+║     3 hard errors caught before a single LLM token…  ║
+║                                                      ║
+║  5  Phoenix Mall — Cert Expiry Warning               ║
+║     SIA_DOOR · MEDIUM        → FULLY_STAFFED         ║
+║     Two conflicts, one cert about to expire…         ║
+╠══════════════════════════════════════════════════════╣
+║  A  Run all scenarios in sequence                    ║
+║  Q  Quit                                             ║
+╚══════════════════════════════════════════════════════╝
+
+  Choose (1–5 / A / Q):
+```
+
+Selecting a number shows a briefing card before the agent runs:
+
+```
+╔══════════════════════════════════════════════════════╗
+║  SCENARIO BRIEFING                                   ║
+╠══════════════════════════════════════════════════════╣
+║  HCL Tech Park — HIGH Priority                       ║
+╠══════════════════════════════════════════════════════╣
+║  Site     : HCL Tech Park (S001)                     ║
+║  Role     : SIA_DOOR                                 ║
+║  Guards   : 2 required                               ║
+║  Priority : HIGH                                     ║
+║  Shift    : 08:30–16:30 UTC                          ║
+╠══════════════════════════════════════════════════════╣
+║  What to watch:                                      ║
+║  Five SIA_DOOR candidates screened one by one.       ║
+║  G006 is double-booked AND has an expired cert —     ║
+║  two separate hard rejects. G009 and G011 have       ║
+║  certs expiring in under 21 days so the supervisor   ║
+║  gets a warning but the assignment still proceeds.   ║
+╠══════════════════════════════════════════════════════╣
+║  HIGH priority · conflict · cert expired · buffer    ║
+║  Expected : FULLY_STAFFED                            ║
+╚══════════════════════════════════════════════════════╝
+
+  Press Enter to run, or B to go back to the menu:
+```
+
+After each scenario completes you can press Enter to return to the menu or Q to quit.
+
+## Scenarios
+
+Scenarios are defined in `scenarios.json`. Each entry has a title, one-line menu hint, detailed "what to watch" narrative, expected outcome, and searchable tags.
+
+| # | Site | Role | Priority | What it tests |
 |---|---|---|---|---|
-| REQ-001 | HCL Tech Park | SIA_DOOR | HIGH | FULLY_STAFFED — G006 conflict + CERT_EXPIRED rejected; 3 guards assigned (2 req + 1 buffer) |
-| REQ-002 | Dmart Naini | PATROL | LOW | FULLY_STAFFED — G005 conflict rejected; G008 assigned |
-| REQ-003 | Prayagraj Railway Station | CCTV | HIGH | PARTIAL → A2A → ReplannerAI recovery (only 2 of 4 CCTV guards available) |
-| REQ-004 | (invalid request) | ARMED_RESPONSE | HIGH | VALIDATION_FAILED — 3 errors caught pre-agent; audit written |
-| REQ-005 | Phoenix Mall | SIA_DOOR | MEDIUM | FULLY_STAFFED — G001/G006 conflicts rejected; cert checks pass |
+| 1 | HCL Tech Park | SIA_DOOR | HIGH | Conflict detection, cert expiry, buffer guard — 5 candidates screened to find 3 valid |
+| 2 | Dmart Naini | PATROL | LOW | Closest guard blocked — agent falls back to next eligible candidate |
+| 3 | Prayagraj Railway Station | CCTV | HIGH | Roster too thin (2 of 4 needed) → PARTIAL → A2A handoff → ReplannerAI recovery |
+| 4 | Invalid request | ARMED_RESPONSE | HIGH | 3 hard errors caught by ValidateTool before any LLM token is spent |
+| 5 | Phoenix Mall | SIA_DOOR | MEDIUM | CERT_EXPIRING guard assigned with supervisor warning vs CERT_EXPIRED hard reject |
 
 ## Tech stack
 
@@ -94,7 +161,7 @@ The `lookup_policy` tool (called at the start of every dispatch) uses **Foundry 
 | Runtime | .NET 10 |
 | Auth | `DefaultAzureCredential` (Azure CLI / managed identity) |
 
-## Running locally
+## Running the demo
 
 **Prerequisites:** .NET 10 SDK, Azure CLI, access to an Azure AI Foundry project with `gpt-4.1-mini` deployed.
 
@@ -120,7 +187,12 @@ export FOUNDRY_MODEL="gpt-4.1-mini"
 dotnet run
 ```
 
-On first run without `FOUNDRY_VECTOR_STORE_ID`, the tool bootstraps the vector store automatically and saves the ID to `.foundry-vs-id` — subsequent runs reuse it.
+The app probes Foundry IQ on startup, then shows the scenario menu. On first run without `FOUNDRY_VECTOR_STORE_ID`, the tool bootstraps the vector store automatically and saves the ID to `.foundry-vs-id` — subsequent runs reuse it with no upload overhead.
+
+**Suggested demo path:**
+1. Run scenario 4 (instant VALIDATION_FAILED — shows pre-agent guards, no LLM cost)
+2. Run scenario 1 (full 8-step pipeline: conflict + expired cert + buffer guard)
+3. Run scenario 3 (A2A handoff to ReplannerAI — the most complete reasoning trace)
 
 ## Project structure
 
@@ -142,7 +214,8 @@ DispatchAgent/
 ├── Models/
 │   ├── DispatchRequest.cs      # inbound request record
 │   ├── DispatchPlan.cs         # outbound plan record
-│   └── A2AMessage.cs           # agent-to-agent handoff envelope
+│   ├── A2AMessage.cs           # agent-to-agent handoff envelope
+│   └── ScenarioConfig.cs       # scenario menu / briefing data model
 ├── Tools/
 │   ├── ValidateTool.cs         # pre-agent request validation
 │   ├── RosterTool.cs           # get_available_guards
@@ -153,7 +226,8 @@ DispatchAgent/
 │   ├── FatigueTool.cs          # check_fatigue_limit
 │   ├── NotifyTool.cs           # send_dispatch_notification
 │   └── FoundryKnowledgeTool.cs # lookup_policy via Foundry IQ (Responses API)
-└── Program.cs                  # entry point — Foundry IQ probe + scenario runner
+├── scenarios.json              # scenario definitions with titles, briefings, tags
+└── Program.cs                  # entry point — IQ probe + interactive scenario menu
 ```
 
 ## Agent reasoning trace — REQ-001 (FULLY_STAFFED)
@@ -228,8 +302,8 @@ STATUS: FULLY_STAFFED / PARTIAL (depending on availability)
 
 | Colour | Meaning |
 |---|---|
-| Cyan | Tool call invocations `[TOOL →]`, FoundryIQ messages |
-| Yellow | Tool results, A2A handoff messages, warnings |
+| Cyan | Tool call invocations `[TOOL →]`, FoundryIQ messages, menu borders |
+| Yellow | Tool results, A2A handoff messages, warnings, briefing "What to watch" |
 | Red | Conflicts, expired certs, validation failures |
-| Green | Clear checks, confirmed assignments, FoundryIQ LIVE |
-| Magenta | DISPATCH BOARD summary and scenario headers |
+| Green | Clear checks, confirmed assignments, FoundryIQ LIVE, FULLY_STAFFED |
+| Magenta | Briefing card borders, DISPATCH BOARD summary |
