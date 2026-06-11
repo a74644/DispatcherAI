@@ -13,6 +13,11 @@ When initial staffing falls short, a second AI agent takes over via **A2A handof
 
 ## Architecture
 
+![DispatcherAI Architecture](docs/architecture.png)
+
+<details>
+<summary>Text-based Architecture Diagram (Fallback)</summary>
+
 ```
                     ┌─────────────────────────────────────────┐
                     │           AgentOrchestrator              │
@@ -37,6 +42,7 @@ When initial staffing falls short, a second AI agent takes over via **A2A handof
                     │  NotifyTool → AuditLogger (JSON log)     │
                     └─────────────────────────────────────────┘
 ```
+</details>
 
 ## Foundry IQ integration
 

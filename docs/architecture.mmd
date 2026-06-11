@@ -1,0 +1,99 @@
+%%{init: {
+  "theme": "base",
+  "themeVariables": {
+    "background":           "#0f172a",
+    "primaryColor":         "#1e3a5f",
+    "primaryTextColor":     "#e2e8f0",
+    "primaryBorderColor":   "#3b82f6",
+    "lineColor":            "#475569",
+    "secondaryColor":       "#0f172a",
+    "tertiaryColor":        "#1e1b4b",
+    "clusterBkg":           "#0f172a",
+    "clusterBorder":        "#334155",
+    "titleColor":           "#e2e8f0",
+    "edgeLabelBackground":  "#1e293b",
+    "fontFamily":           "Segoe UI, ui-sans-serif, system-ui, sans-serif"
+  }
+}}%%
+
+flowchart TD
+
+    %% ── Node styles ────────────────────────────────────────────────────────────
+    classDef entry    fill:#1d4ed8,stroke:#93c5fd,color:#eff6ff,stroke-width:2px,font-weight:bold
+    classDef pretool  fill:#1e293b,stroke:#475569,color:#94a3b8,stroke-width:1px
+    classDef agentbox fill:#1e1b4b,stroke:#818cf8,color:#e0e7ff,stroke-width:2px
+    classDef gate     fill:#3b1b00,stroke:#f59e0b,color:#fef3c7,stroke-width:2px
+    classDef a2a      fill:#052e16,stroke:#4ade80,color:#dcfce7,stroke-width:2px,font-weight:bold
+    classDef notify   fill:#431407,stroke:#fb923c,color:#ffedd5,stroke-width:1px
+    classDef audit    fill:#022c22,stroke:#34d399,color:#d1fae5,stroke-width:1px
+    classDef iq       fill:#2e1065,stroke:#c084fc,color:#f3e8ff,stroke-width:2px,font-weight:bold
+
+    %% ── Entry ──────────────────────────────────────────────────────────────────
+    REQ(["DispatchRequest\nsite  ·  role  ·  shift window  ·  priority"]):::entry
+
+    %% ── Orchestrator shell ─────────────────────────────────────────────────────
+    subgraph ORCH ["  AgentOrchestrator  "]
+        direction TB
+
+        VALIDATE["ValidateTool\nsite exists  ·  role valid  ·  shift ≤ 12 h"]:::pretool
+
+        GATE1{{"Supervisor Gate 1\napprove request"}}:::gate
+
+        %% ── Primary agent ───────────────────────────────────────────────────────
+        subgraph DA ["  DispatcherAI  ·  gpt-4.1-mini  "]
+            TOOLS["① validate_request\n② lookup_policy\n③ get_site_priority\n④ get_available_guards\n⑤ get_travel_time  × N candidates\n⑥ check_conflict\n⑦ check_certification\n⑧ check_fatigue_limit"]:::agentbox
+        end
+
+        A2A(["A2A Handoff\nPARTIAL_PLAN_RECOVERY_REQUEST"]):::a2a
+
+        %% ── Recovery agent ──────────────────────────────────────────────────────
+        subgraph RA ["  ReplannerAI  ·  gpt-4.1-mini  "]
+            STRAT["① CROSS_ROLE      PATROL covers CCTV under policy\n② SPLIT_SHIFT     divide shift at midpoint\n③ OFF_DUTY_CALL   flag volunteers on leave"]:::agentbox
+        end
+
+        GATE2{{"Supervisor Gate 2\napprove plan"}}:::gate
+
+        NOTIFY["NotifyTool\nassignment notifications"]:::notify
+        AUDIT[("AuditLogger\nlogs / dispatch_*.json")]:::audit
+    end
+
+    %% ── Knowledge layer ────────────────────────────────────────────────────────
+    IQ[("Azure Foundry IQ\nvector store\n────────────────────\nsite-risk-policy.md\ncertification-policy.md\nshift-fatigue-policy.md")]:::iq
+
+    %% ── Edges ──────────────────────────────────────────────────────────────────
+    REQ --> VALIDATE
+
+    VALIDATE -->|VALID| GATE1
+    VALIDATE -->|VALIDATION_FAILED| AUDIT
+
+    GATE1 -->|approved| DA
+    GATE1 -->|rejected| AUDIT
+
+    TOOLS <-->|"Responses API · file_search\nPOLICY_GROUNDED[FoundryIQ]"| IQ
+
+    DA -->|FULLY_STAFFED| GATE2
+    DA -->|PARTIAL| A2A
+    DA -->|FAILED| AUDIT
+
+    A2A --> RA
+    RA --> GATE2
+
+    GATE2 -->|approved| NOTIFY
+    GATE2 -->|rejected| AUDIT
+    NOTIFY --> AUDIT
+
+    %% ── Edge colours  (index order matches declaration order above) ─────────────
+    linkStyle 0  stroke:#475569,stroke-width:1.5px
+    linkStyle 1  stroke:#22c55e,stroke-width:2px
+    linkStyle 2  stroke:#ef4444,stroke-width:2px
+    linkStyle 3  stroke:#22c55e,stroke-width:2px
+    linkStyle 4  stroke:#ef4444,stroke-width:2px
+    linkStyle 5  stroke:#c084fc,stroke-width:2px,stroke-dasharray:6 3
+    linkStyle 6  stroke:#22c55e,stroke-width:2px
+    linkStyle 7  stroke:#f59e0b,stroke-width:2px
+    linkStyle 8  stroke:#ef4444,stroke-width:2px
+    linkStyle 9  stroke:#4ade80,stroke-width:2px
+    linkStyle 10 stroke:#4ade80,stroke-width:2px
+    linkStyle 11 stroke:#22c55e,stroke-width:2px
+    linkStyle 12 stroke:#ef4444,stroke-width:2px
+    linkStyle 13 stroke:#475569,stroke-width:1.5px
