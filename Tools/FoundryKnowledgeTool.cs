@@ -58,9 +58,6 @@ public static class FoundryKnowledgeTool
 
     // ── Store resolution ──────────────────────────────────────────────────────
 
-    private static readonly string _idCacheFile =
-        Path.Combine(AppContext.BaseDirectory, ".foundry-vs-id");
-
     private static async Task<string?> ResolveStoreAsync(string projectEndpoint)
     {
         if (_resolvedStoreId is not null) return _resolvedStoreId;
@@ -81,138 +78,38 @@ public static class FoundryKnowledgeTool
                 return _resolvedStoreId;
             }
 
-            // 2. Local cache file written after first bootstrap
-            if (File.Exists(_idCacheFile))
+            // 2. Local cache file (check current directory first, then build directory)
+            var pathsToCheck = new[]
             {
-                var cached = (await File.ReadAllTextAsync(_idCacheFile)).Trim();
-                if (!string.IsNullOrWhiteSpace(cached))
+                Path.Combine(Directory.GetCurrentDirectory(), ".foundry-vs-id"),
+                Path.Combine(AppContext.BaseDirectory, ".foundry-vs-id")
+            };
+
+            foreach (var path in pathsToCheck)
+            {
+                if (File.Exists(path))
                 {
-                    _resolvedStoreId = cached;
-                    Console.ForegroundColor = ConsoleColor.Cyan;
-                    Console.WriteLine($"  [FoundryIQ] Using vector store (cached): {cached}");
-                    Console.ResetColor();
-                    return _resolvedStoreId;
+                    var cached = (await File.ReadAllTextAsync(path)).Trim();
+                    if (!string.IsNullOrWhiteSpace(cached))
+                    {
+                        _resolvedStoreId = cached;
+                        Console.ForegroundColor = ConsoleColor.Cyan;
+                        Console.WriteLine($"  [FoundryIQ] Using vector store (cached): {cached}");
+                        Console.ResetColor();
+                        return _resolvedStoreId;
+                    }
                 }
             }
 
-            // 3. Bootstrap once, then persist the ID
-            _resolvedStoreId = await BootstrapAsync(projectEndpoint);
-            if (_resolvedStoreId is not null)
-                await File.WriteAllTextAsync(_idCacheFile, _resolvedStoreId);
-
-            return _resolvedStoreId;
+            // 3. No vector store configured or cached
+            Console.ForegroundColor = ConsoleColor.DarkYellow;
+            Console.WriteLine("  [FoundryIQ] No vector store ID provided (env/cached) — using local KnowledgeBase fallback");
+            Console.ResetColor();
+            return null;
         }
         finally
         {
             _initLock.Release();
-        }
-    }
-
-    // ── Bootstrap: create store + upload KB files ─────────────────────────────
-
-    private static async Task<string?> BootstrapAsync(string projectEndpoint)
-    {
-        Console.ForegroundColor = ConsoleColor.DarkCyan;
-        Console.WriteLine("  [FoundryIQ] No vector store found — bootstrapping from KnowledgeBase...");
-        Console.ResetColor();
-
-        try
-        {
-            var token = await GetTokenAsync();
-            var baseUrl = projectEndpoint.TrimEnd('/');
-
-            // Create vector store
-            var createBody = JsonSerializer.Serialize(new { name = "dispatcherai-policies" });
-            using var createReq = new HttpRequestMessage(
-                HttpMethod.Post,
-                $"{baseUrl}/openai/v1/vector_stores")
-            {
-                Content = new StringContent(createBody, Encoding.UTF8, "application/json")
-            };
-            createReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-
-            var createResp = await _http.SendAsync(createReq);
-            if (!createResp.IsSuccessStatusCode)
-            {
-                var err = await createResp.Content.ReadAsStringAsync();
-                Console.ForegroundColor = ConsoleColor.DarkYellow;
-                Console.WriteLine($"  [FoundryIQ] Create store HTTP {(int)createResp.StatusCode}: {err[..Math.Min(120, err.Length)]}");
-                Console.ResetColor();
-                return null;
-            }
-
-            var createJson = await createResp.Content.ReadAsStringAsync();
-            using var createDoc = JsonDocument.Parse(createJson);
-            var vsId = createDoc.RootElement.GetProperty("id").GetString();
-            if (string.IsNullOrEmpty(vsId)) return null;
-
-            Console.ForegroundColor = ConsoleColor.DarkCyan;
-            Console.WriteLine($"  [FoundryIQ] Created vector store {vsId} — uploading KB files...");
-            Console.ResetColor();
-
-            var kbDir = Path.Combine(AppContext.BaseDirectory, "KnowledgeBase");
-            if (Directory.Exists(kbDir))
-            {
-                foreach (var file in Directory.GetFiles(kbDir, "*.md"))
-                    await UploadAndAttachAsync(baseUrl, vsId, file, token);
-            }
-
-            Console.ForegroundColor = ConsoleColor.Green;
-            Console.WriteLine($"  [FoundryIQ] Vector store ready: {vsId}");
-            Console.WriteLine($"  [FoundryIQ] Tip: set FOUNDRY_VECTOR_STORE_ID={vsId} to skip bootstrap next run");
-            Console.ResetColor();
-            return vsId;
-        }
-        catch (Exception ex)
-        {
-            Console.ForegroundColor = ConsoleColor.DarkYellow;
-            Console.WriteLine($"  [FoundryIQ] Bootstrap failed: {ex.Message}");
-            Console.ResetColor();
-            return null;
-        }
-    }
-
-    private static async Task UploadAndAttachAsync(string baseUrl, string vsId, string filePath, string token)
-    {
-        var fileName = Path.GetFileName(filePath);
-        try
-        {
-            var fileBytes = await File.ReadAllBytesAsync(filePath);
-
-            using var form = new MultipartFormDataContent();
-            var fc = new ByteArrayContent(fileBytes);
-            fc.Headers.ContentType = new MediaTypeHeaderValue("text/plain");
-            form.Add(fc, "file", fileName);
-            form.Add(new StringContent("assistants"), "purpose");
-
-            using var uploadReq = new HttpRequestMessage(
-                HttpMethod.Post, $"{baseUrl}/openai/v1/files") { Content = form };
-            uploadReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-
-            var uploadResp = await _http.SendAsync(uploadReq);
-            if (!uploadResp.IsSuccessStatusCode) return;
-
-            var uploadJson = await uploadResp.Content.ReadAsStringAsync();
-            using var uploadDoc = JsonDocument.Parse(uploadJson);
-            var fileId = uploadDoc.RootElement.GetProperty("id").GetString();
-            if (string.IsNullOrEmpty(fileId)) return;
-
-            var attachBody = JsonSerializer.Serialize(new { file_id = fileId });
-            using var attachReq = new HttpRequestMessage(
-                HttpMethod.Post, $"{baseUrl}/openai/v1/vector_stores/{vsId}/files")
-            {
-                Content = new StringContent(attachBody, Encoding.UTF8, "application/json")
-            };
-            attachReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-            await _http.SendAsync(attachReq);
-
-            Console.ForegroundColor = ConsoleColor.DarkCyan;
-            Console.WriteLine($"  [FoundryIQ] Uploaded {fileName}");
-            Console.ResetColor();
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"  [FoundryIQ] Upload failed ({fileName}): {ex.Message}");
         }
     }
 

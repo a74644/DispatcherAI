@@ -169,7 +169,22 @@ Scenarios are defined in `scenarios.json`. Each entry has a title, one-line menu
 
 ## Running the demo
 
-**Prerequisites:** .NET 10 SDK, Azure CLI, access to an Azure AI Foundry project with `gpt-4.1-mini` deployed.
+Follow these steps sequentially to set up the Azure cloud infrastructure, bootstrap the resources, run the application, and clean up afterwards.
+
+### 1. Azure Infrastructure Setup
+You must provision the following cloud services in your Azure subscription before running the demo:
+
+1. **Create an Azure AI Project**: Set up a project hub in the [Azure AI Foundry Portal](https://ai.azure.com).
+2. **Create Azure AI Search**: Provision an Azure AI Search service in the same region.
+   - *Important*: You must select the **Basic** SKU (or higher) to support Semantic Search. The *Free* SKU does not support semantic search capabilities.
+3. **Link Search Service**: In your Azure AI Studio project settings, add a **Connection** linking your Azure AI Search service to the project.
+4. **Deploy AI Models**: Deploy the following model endpoints in your Azure AI Project:
+   - `gpt-4.1-mini` (or your preferred project model)
+   - `text-embedding-3-small` (for grounding vector search embeddings)
+5. **Acquire Connection Endpoint**: Copy the Project Connection String / Project Endpoint URL from the Azure AI Studio project dashboard (e.g. `https://your-resource.services.ai.azure.com/api/projects/your-project`) and use it in step 3.
+
+### 2. Log in and Configure Environment Variables
+Make sure you are logged in to your Azure account and configure your environment variables:
 
 ```bash
 az login
@@ -179,26 +194,45 @@ az login
 ```powershell
 $env:FOUNDRY_ENDPOINT = "https://YOUR-RESOURCE.services.ai.azure.com/api/projects/YOUR-PROJECT"
 $env:FOUNDRY_MODEL    = "gpt-4.1-mini"
-
-# Optional — skip vector store bootstrap on subsequent runs
-$env:FOUNDRY_VECTOR_STORE_ID = "vs_xxxxxxxxxxxxxxxxxx"
-
-dotnet run
 ```
 
-**Linux / macOS**
+**Linux / macOS (Bash)**
 ```bash
 export FOUNDRY_ENDPOINT="https://YOUR-RESOURCE.services.ai.azure.com/api/projects/YOUR-PROJECT"
 export FOUNDRY_MODEL="gpt-4.1-mini"
-dotnet run
 ```
 
-The app probes Foundry IQ on startup, then shows the scenario menu. On first run without `FOUNDRY_VECTOR_STORE_ID`, the tool bootstraps the vector store automatically and saves the ID to `.foundry-vs-id` — subsequent runs reuse it with no upload overhead.
+### 3. Bootstrap the Vector Store (Prerequisite)
+Run the Python bootstrap script first to create the vector store, upload the knowledge base documents, and store the ID locally in `.foundry-vs-id` so the C# application can use it:
+
+```bash
+# Install required dependency
+pip install azure-identity
+
+# Run the bootstrap utility
+python Tools/bootstrap_vector_store.py
+```
+
+### 4. Run the C# Application
+Start the interactive C# CLI. It will automatically detect the cached vector store ID from step 3:
+
+```bash
+dotnet run
+```
 
 **Suggested demo path:**
 1. Run scenario 4 (instant VALIDATION_FAILED — shows pre-agent guards, no LLM cost)
 2. Run scenario 1 (full 8-step pipeline: conflict + expired cert + buffer guard)
 3. Run scenario 3 (A2A handoff to ReplannerAI — the most complete reasoning trace)
+
+### 5. Clean Up Resources (To stop billing)
+When you are done testing, run the cleanup script to delete the vector store and its uploaded files from your Azure subscription to avoid daily charges:
+
+```bash
+python Tools/clean_vector_resources.py
+```
+
+For more details, see the [Vector Resource Management Guide](docs/vector_cleanup_guide.md).
 
 ## Project structure
 
@@ -231,7 +265,11 @@ DispatchAgent/
 │   ├── CertificationTool.cs    # check_certification (SIA licence validity)
 │   ├── FatigueTool.cs          # check_fatigue_limit
 │   ├── NotifyTool.cs           # send_dispatch_notification
-│   └── FoundryKnowledgeTool.cs # lookup_policy via Foundry IQ (Responses API)
+│   ├── FoundryKnowledgeTool.cs # lookup_policy via Foundry IQ (Responses API)
+│   └── clean_vector_resources.py # interactive cleanup utility (Python)
+├── docs/
+│   ├── architecture.png        # architecture diagram
+│   └── vector_cleanup_guide.md # manual and Python vector cleanup instructions
 ├── scenarios.json              # scenario definitions with titles, briefings, tags
 └── Program.cs                  # entry point — IQ probe + interactive scenario menu
 ```
